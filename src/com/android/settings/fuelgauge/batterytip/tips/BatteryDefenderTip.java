@@ -21,6 +21,7 @@ import android.app.settings.SettingsEnums;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Parcel;
+import android.text.TextUtils;
 import android.util.Log;
 
 import androidx.core.app.ActivityCompat;
@@ -87,26 +88,30 @@ public class BatteryDefenderTip extends BatteryTip {
 
         cardPreference.setSelectable(false);
         cardPreference.setIconResId(getIconId());
-        cardPreference.setPrimaryButtonText(context.getString(R.string.learn_more));
-        cardPreference.setPrimaryButtonAction(
-                () -> {
-                    var helpIntent =
-                            HelpUtils.getHelpIntent(
-                                    context,
-                                    context.getString(R.string.help_url_battery_defender),
-                                    /* backupContext= */ "");
-                    ActivityCompat.startActivityForResult(
-                            (Activity) preference.getContext(),
-                            helpIntent,
-                            /* requestCode= */ 0,
-                            /* options= */ null);
 
-                    return Unit.INSTANCE;
-                });
-        cardPreference.setPrimaryButtonVisibility(true);
-        cardPreference.setPrimaryButtonContentDescription(
-                context.getString(
-                        R.string.battery_tip_limited_temporarily_sec_button_content_description));
+        final String helpUrl = context.getString(R.string.help_url_battery_defender);
+        if (!TextUtils.isEmpty(helpUrl)) {
+            cardPreference.setPrimaryButtonText(context.getString(R.string.learn_more));
+            cardPreference.setPrimaryButtonAction(
+                    () -> {
+                        var helpIntent =
+                                HelpUtils.getHelpIntent(
+                                        context,
+                                        helpUrl,
+                                        /* backupContext= */ "");
+                        ActivityCompat.startActivityForResult(
+                                (Activity) preference.getContext(),
+                                helpIntent,
+                                /* requestCode= */ 0,
+                                /* options= */ null);
+
+                        return Unit.INSTANCE;
+                    });
+            cardPreference.setPrimaryButtonVisibility(true);
+            cardPreference.setPrimaryButtonContentDescription(
+                    context.getString(
+                            R.string.battery_tip_limited_temporarily_sec_button_content_description));
+        }
 
         cardPreference.setSecondaryButtonText(
                 context.getString(R.string.battery_tip_charge_to_full_button));
