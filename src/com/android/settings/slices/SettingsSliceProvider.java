@@ -29,6 +29,8 @@ import android.content.IntentFilter;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Binder;
+import android.os.Build;
+import android.os.Bundle;
 import android.os.StrictMode;
 import android.os.UserManager;
 import android.provider.Settings;
@@ -146,8 +148,63 @@ public class SettingsSliceProvider extends SliceProvider {
     private boolean mFirstSliceBound;
 
     public SettingsSliceProvider() {
-        super(READ_SEARCH_INDEXABLES);
+        super();
         Log.d(TAG, "init");
+    }
+
+    @Override
+    public Bundle call(String method, String arg, Bundle extras) {
+        final Context context = getContext();
+        if (extras != null) {
+            extras.setClassLoader(getClass().getClassLoader());
+        }
+        if (context != null && ("bind_slice".equals(method) || "map_slice".equals(method))) {
+            checkAndGrantCallingPermissions(context, method, extras);
+        }
+        return super.call(method, arg, extras);
+    }
+
+    private void checkAndGrantCallingPermissions(@NonNull Context context, String method,
+            Bundle extras) {
+        if (extras == null) {
+            return;
+        }
+        Uri uri = null;
+        if ("bind_slice".equals(method)) {
+            uri = extras.getParcelable("slice_uri");
+        } else if ("map_slice".equals(method)) {
+            final Intent intent = extras.getParcelable("slice_intent");
+            if (intent != null) {
+                try {
+                    uri = onMapIntentToUri(intent);
+                } catch (UnsupportedOperationException e) {
+                    Log.w(TAG, "Unable to map slice intent to uri", e);
+                }
+            }
+        }
+        if (uri == null) {
+            return;
+        }
+        final int callingPid = Binder.getCallingPid();
+        final int callingUid = Binder.getCallingUid();
+        final SliceManager sliceManager = context.getSystemService(SliceManager.class);
+        if (sliceManager == null) {
+            return;
+        }
+        if (sliceManager.checkSlicePermission(uri, callingPid, callingUid)
+                == PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        if (context.checkPermission(READ_SEARCH_INDEXABLES, callingPid, callingUid)
+                == PackageManager.PERMISSION_GRANTED) {
+            final String[] packages = context.getPackageManager().getPackagesForUid(callingUid);
+            if (packages != null) {
+                for (String pkg : packages) {
+                    sliceManager.grantSlicePermission(pkg, uri);
+                }
+                context.getContentResolver().notifyChange(uri, null /* observer */);
+            }
+        }
     }
 
     @Override
@@ -375,19 +432,30 @@ public class SettingsSliceProvider extends SliceProvider {
         if (descendants == null) {
             Log.d(TAG, "No descendants to grant permission with, skipping.");
         }
-        final String[] allowlistPackages =
+        final List<String> allowlist = new ArrayList<>();
+        final String[] packages =
                 context.getResources().getStringArray(R.array.slice_allowlist_package_names);
-        if (allowlistPackages == null || allowlistPackages.length == 0) {
+        if (packages != null) {
+            allowlist.addAll(Arrays.asList(packages));
+        }
+        if (Build.IS_DEBUGGABLE) {
+            final String[] devPackages = context.getResources().getStringArray(
+                    R.array.slice_allowlist_package_names_for_dev);
+            if (devPackages != null) {
+                allowlist.addAll(Arrays.asList(devPackages));
+            }
+        }
+        if (allowlist.size() == 0) {
             Log.d(TAG, "No packages to allowlist, skipping.");
             return;
         } else {
             Log.d(TAG, String.format(
                     "Allowlisting %d uris to %d pkgs.",
-                    descendants.size(), allowlistPackages.length));
+                    descendants.size(), allowlist.size()));
         }
         final SliceManager sliceManager = context.getSystemService(SliceManager.class);
         for (Uri descendant : descendants) {
-            for (String toPackage : allowlistPackages) {
+            for (String toPackage : allowlist) {
                 sliceManager.grantSlicePermission(toPackage, descendant);
             }
         }
